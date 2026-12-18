@@ -1,6 +1,6 @@
 # `pubsign-java` (Official Java SDK)
 
-Zero-dependency Java 17+ reference checker for **Public Sign (`_pubsign`) v1** using built-in `java.security.Signature` (Ed25519), `MessageDigest` (SHA-256), and `java.net.http.HttpClient` (IETF `draft-heggie-pubsign-00`).
+Zero-dependency Java 17+ reference checker for **Public Sign (`_pubsign`) v1** using built-in `java.security.Signature` (Ed25519), `MessageDigest` (SHA-256), and `java.net.http.HttpClient` (IETF `draft-heggie-pubsign-01`).
 
 - **Documentation:** [docs.pubsign.org](https://docs.pubsign.org/)
 - **Live Checker & Conformance:** [pubsign.org](https://pubsign.org/)
