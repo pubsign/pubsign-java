@@ -5,7 +5,7 @@
 
   <groupId>org.pubsign</groupId>
   <artifactId>pubsign</artifactId>
-  <version>0.2.1</version>
+  <version>1.1.0</version>
   <name>Public Sign (_pubsign) Java SDK</name>
   <description>Official zero-dependency Java 17+ SDK for Public Sign (_pubsign) v1 (RFC 9421 Ed25519, RFC 9530 Content-Digest).</description>
   <url>https://docs.pubsign.org/sdks</url>

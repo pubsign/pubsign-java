@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Trooth, LLC
 package org.pubsign;
 
+import java.net.IDN;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -25,7 +26,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class PubSign {
-    public static final String VERSION = "0.2.1";
+    public static final String VERSION = "1.1.0";
 
     // ASN.1 DER SubjectPublicKeyInfo prefix for raw 32-byte Ed25519 public keys
     private static final byte[] ED25519_SPKI_PREFIX = new byte[] {
@@ -54,7 +55,22 @@ public final class PubSign {
         if (d == null) return "";
         String s = d.trim().toLowerCase(Locale.ROOT);
         while (s.endsWith(".")) s = s.substring(0, s.length() - 1);
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) > 0x7F) {
+                try {
+                    s = IDN.toASCII(s, IDN.USE_STD3_ASCII_RULES).toLowerCase(Locale.ROOT);
+                } catch (IllegalArgumentException ignored) {}
+                break;
+            }
+        }
         return s;
+    }
+
+    private static boolean isAllZero(byte[] bytes) {
+        for (byte b : bytes) {
+            if (b != 0) return false;
+        }
+        return true;
     }
 
     public static DnsRecord parseDnsRecord(String txt, String domain, String dnsCname) {
@@ -64,27 +80,50 @@ public final class PubSign {
         if (txt == null || txt.getBytes(StandardCharsets.UTF_8).length > 254) {
             throw new IllegalArgumentException("invalid_dns_record: TXT record exceeds 254 octets");
         }
+        for (int i = 0; i < txt.length(); i++) {
+            char c = txt.charAt(i);
+            if (c < 0x20 || c > 0x7E) {
+                throw new IllegalArgumentException("invalid_dns_record: TXT record contains non-ASCII or control characters");
+            }
+        }
         Map<String, String> parts = new HashMap<>();
         for (String seg : txt.split(";")) {
             String s = seg.trim();
             if (s.isEmpty()) continue;
             int eq = s.indexOf('=');
             if (eq < 0) throw new IllegalArgumentException("invalid_dns_record: malformed tag");
-            parts.put(s.substring(0, eq).trim(), s.substring(eq + 1).trim());
+            String tagKey = s.substring(0, eq).trim();
+            if (parts.containsKey(tagKey)) {
+                throw new IllegalArgumentException("invalid_dns_record: duplicate tag " + tagKey);
+            }
+            parts.put(tagKey, s.substring(eq + 1).trim());
         }
         if (!"pubsign1".equals(parts.get("v"))) {
             throw new IllegalArgumentException("invalid_dns_record: version must be pubsign1");
         }
-        if (!"ed25519".equals(parts.get("alg"))) {
-            throw new IllegalArgumentException("invalid_dns_record: alg must be ed25519");
+        String alg = parts.get("alg");
+        if (!"ed25519".equals(alg) && !"ml-dsa-65".equals(alg)) {
+            throw new IllegalArgumentException("invalid_dns_record: unsupported alg");
         }
         String k = parts.get("k");
-        if (k == null || !k.matches("^[A-Za-z0-9_-]+$")) {
-            throw new IllegalArgumentException("invalid_dns_record: invalid base64url key");
+        String kh = parts.get("kh");
+        if (kh != null && !kh.matches("^[A-Za-z0-9_-]{43}$")) {
+            throw new IllegalArgumentException("invalid_dns_record: kh must be 43-char base64url SHA-256 thumbprint");
         }
-        byte[] rawKey = Base64.getUrlDecoder().decode(k);
-        if (rawKey.length != 32) {
-            throw new IllegalArgumentException("invalid_dns_record: k must be 32-byte Ed25519 key");
+        byte[] rawKey;
+        if (k != null) {
+            if (!k.matches("^[A-Za-z0-9_-]+$")) {
+                throw new IllegalArgumentException("invalid_dns_record: invalid base64url key");
+            }
+            rawKey = Base64.getUrlDecoder().decode(k);
+            if (rawKey.length != 32 || isAllZero(rawKey)) {
+                throw new IllegalArgumentException("invalid_dns_record: k must be non-zero 32-byte Ed25519 key");
+            }
+        } else if (kh != null) {
+            k = "";
+            rawKey = new byte[0];
+        } else {
+            throw new IllegalArgumentException("invalid_dns_record: missing k or kh parameter");
         }
         String jwks = parts.get("jwks");
         if (jwks == null) throw new IllegalArgumentException("origin_mismatch: missing jwks");
@@ -271,8 +310,10 @@ public final class PubSign {
 
     public static String checkLiveDomainJson(String domain) throws Exception {
         HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+        String base = System.getenv("PUBSIGN_API_ENDPOINT");
+        if (base == null || base.isBlank()) base = "https://pubsign.org/api/v1/check";
         String q = URLEncoder.encode(domain, StandardCharsets.UTF_8);
-        HttpRequest req = HttpRequest.newBuilder(URI.create("https://pubsign.org/api/v1/check?domain=" + q))
+        HttpRequest req = HttpRequest.newBuilder(URI.create(base + "?domain=" + q))
             .timeout(Duration.ofSeconds(5))
             .GET()
             .build();
